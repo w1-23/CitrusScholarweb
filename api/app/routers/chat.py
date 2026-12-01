@@ -85,89 +85,117 @@ async def ask(body: AskBody, request: Request, user: User = Depends(current_user
         usage: dict = {}
         failed = False
         started = time.time()
-        try:
-            async for event, payload in state.runtime.ask(
-                conversation.id,
-                user_id=user.id,
-                text=text or "请看这张图片，并在知识库中检索相关信息。",
-                images=images,
-                context_idle=last_age > settings.context_idle_minutes * 60,
-            ):
-                if event == "citations":
-                    for item in payload.get("citations") or []:
-                        number = item.get("n")
-                        if isinstance(number, int) and number > 0:
-                            citations[number] = item
-                    yield _sse("citations", {"citations": list(citations.values())})
-                elif event == "delta":
-                    chunk = str(payload.get("text") or "")
-                    if chunk:
-                        answer_parts.append(chunk)
-                        yield _sse("delta", {"text": chunk})
-                elif event == "reset":
-                    answer_parts.clear()
-                    yield _sse("reset", payload)
-                elif event in {"thinking", "tool", "usage", "done", "error", "meta"}:
-                    if event == "usage":
-                        usage = payload
-                    if event == "error":
-                        failed = True
-                    yield _sse(event, payload)
-                else:
-                    continue
-        except ApiError as exc:
-            failed = True
-            yield _sse("error", {"code": exc.code, "message": exc.message})
-        except Exception:  # noqa: BLE001 - never leak internals to the browser
-            failed = True
-            yield _sse("error", {"code": "internal_error", "message": "回答中断，请重试"})
 
-        answer = "".join(answer_parts).strip()
-        tokens_in = int(usage.get("input") or 0)
-        tokens_out = int(usage.get("output") or 0)
-        if answer:
-            await asyncio.to_thread(
-                state.conversations.add_message,
-                conversation,
-                role="assistant",
-                content=answer,
-                citations=list(citations.values()),
-                tokens_in=tokens_in,
-                tokens_out=tokens_out,
+        snapshot = state.queue.snapshot()
+        if snapshot["active"] >= snapshot["limit"] or snapshot["waiting"] > 0:
+            yield _sse(
+                "queue",
+                {
+                    "position": state.queue.position(),
+                    "limit": snapshot["limit"],
+                    "capacity": snapshot["capacity"],
+                },
             )
-        if tokens_in or tokens_out:
-            await asyncio.to_thread(
-                state.quota.record_usage,
-                user,
-                tokens_in=tokens_in,
-                tokens_out=tokens_out,
-                model=settings.upstream_model,
-                conversation_id=conversation.id,
+        try:
+            await state.queue.acquire()
+        except ApiError as exc:
+            state.audit.record(
+                "chat.busy", user_id=user.id, target=conversation.id, detail={"code": exc.code}
             )
-        await asyncio.to_thread(
-            state.audit.record,
-            "chat.answer",
-            user_id=user.id,
-            target=conversation.id,
-            detail={
-                "failed": failed,
-                "citations": len(citations),
-                "chars": len(answer),
-                "elapsed_ms": int((time.time() - started) * 1000),
-            },
-        )
-        if failed and not answer:
-            yield _sse("done", {"conversation_id": conversation.id, "failed": True})
+            yield _sse("error", {"code": exc.code, "message": exc.message})
+            yield _sse(
+                "done",
+                {"conversation_id": conversation.id, "failed": True, "busy": True, "quota": state.quota.summary(user)},
+            )
             return
-        yield _sse(
-            "done",
-            {
-                "conversation_id": conversation.id,
-                "failed": failed,
-                "elapsed_ms": int((time.time() - started) * 1000),
-                "quota": state.quota.summary(user),
-            },
-        )
+        yield _sse("queue", {"state": "running"})
+
+        try:
+            try:
+                async for event, payload in state.runtime.ask(
+                    conversation.id,
+                    user_id=user.id,
+                    text=text or "请看这张图片，并在知识库中检索相关信息。",
+                    images=images,
+                    context_idle=last_age > settings.context_idle_minutes * 60,
+                ):
+                    if event == "citations":
+                        for item in payload.get("citations") or []:
+                            number = item.get("n")
+                            if isinstance(number, int) and number > 0:
+                                citations[number] = item
+                        yield _sse("citations", {"citations": list(citations.values())})
+                    elif event == "delta":
+                        chunk = str(payload.get("text") or "")
+                        if chunk:
+                            answer_parts.append(chunk)
+                            yield _sse("delta", {"text": chunk})
+                    elif event == "reset":
+                        answer_parts.clear()
+                        yield _sse("reset", payload)
+                    elif event in {"thinking", "tool", "usage", "done", "error", "meta"}:
+                        if event == "usage":
+                            usage = payload
+                        if event == "error":
+                            failed = True
+                        yield _sse(event, payload)
+                    else:
+                        continue
+            except ApiError as exc:
+                failed = True
+                yield _sse("error", {"code": exc.code, "message": exc.message})
+            except Exception:  # noqa: BLE001 - never leak internals to the browser
+                failed = True
+                yield _sse("error", {"code": "internal_error", "message": "回答中断，请重试"})
+
+            answer = "".join(answer_parts).strip()
+            tokens_in = int(usage.get("input") or 0)
+            tokens_out = int(usage.get("output") or 0)
+            if answer:
+                await asyncio.to_thread(
+                    state.conversations.add_message,
+                    conversation,
+                    role="assistant",
+                    content=answer,
+                    citations=list(citations.values()),
+                    tokens_in=tokens_in,
+                    tokens_out=tokens_out,
+                )
+            if tokens_in or tokens_out:
+                await asyncio.to_thread(
+                    state.quota.record_usage,
+                    user,
+                    tokens_in=tokens_in,
+                    tokens_out=tokens_out,
+                    model=settings.upstream_model,
+                    conversation_id=conversation.id,
+                )
+            await asyncio.to_thread(
+                state.audit.record,
+                "chat.answer",
+                user_id=user.id,
+                target=conversation.id,
+                detail={
+                    "failed": failed,
+                    "citations": len(citations),
+                    "chars": len(answer),
+                    "elapsed_ms": int((time.time() - started) * 1000),
+                },
+            )
+            if failed and not answer:
+                yield _sse("done", {"conversation_id": conversation.id, "failed": True})
+                return
+            yield _sse(
+                "done",
+                {
+                    "conversation_id": conversation.id,
+                    "failed": failed,
+                    "elapsed_ms": int((time.time() - started) * 1000),
+                    "quota": state.quota.summary(user),
+                },
+            )
+        finally:
+            state.queue.release()
 
     return StreamingResponse(
         stream(),

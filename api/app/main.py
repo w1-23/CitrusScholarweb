@@ -21,7 +21,7 @@ from fastapi.staticfiles import StaticFiles
 
 from .config import Settings, load_settings
 from .errors import ApiError
-from .routers import auth, chat, internal, media, site
+from .routers import admin, auth, chat, internal, media, site
 from .services.retention import purge_expired
 from .state import build_state
 
@@ -57,8 +57,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
     services = build_state(settings)
     app.state.services = services
+    if settings.bootstrap_admin_username and settings.bootstrap_admin_password:
+        services.users.ensure_admin(
+            settings.bootstrap_admin_username, settings.bootstrap_admin_password
+        )
 
-    for module in (auth, chat, media, site, internal):
+    for module in (auth, chat, media, site, internal, admin):
         app.include_router(module.router)
 
     @app.middleware("http")
@@ -93,6 +97,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             "service": "citrusweb-api",
             "version": "1.0.0",
             "registration_mode": settings.registration_mode,
+            "queue": services.queue.snapshot(),
+            "users": services.users.stats(),
             "retention_days": settings.conversation_retention_days,
             "knowledge": services.retrieval.health(),
             "academic": {"enabled": settings.academic_enabled},

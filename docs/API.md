@@ -7,13 +7,15 @@
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
-| POST | `/api/auth/register` | `{email, password, code?, invite?, display_name?}` → `{token, user, quota}` |
-| POST | `/api/auth/login` | `{email, password}` → `{token, user, quota}` |
+| POST | `/api/auth/register` | `{email, password, invite, username?, display_name?}` → `{token, user, quota}`；邀请码必填，超额返回 403「该邀请码已失效」 |
+| POST | `/api/auth/login` | `{identifier, password}`（邮箱或用户名）→ `{token, user, quota}` |
 | POST | `/api/auth/verification/send` | `{email}`，仅 `registration_mode=email` 时可用 |
 | GET | `/api/auth/me` | `{user, quota}` |
 | POST | `/api/auth/password` | `{current, new}` → 新 `token`（旧令牌立即失效） |
 
 `quota = {limit, used, remaining, resets}`；限额按当天“用户消息数”计算。
+
+注册只接受邀请码：默认一个邀请码允许 100 人；用尽或撤销后提示“该邀请码已失效”。
 
 ## 问答（SSE）
 
@@ -32,6 +34,7 @@ event: thinking   data: {"text":"..."}
 event: tool       data: {"phase":"start|end","name":"knowledge_search","ok":true,"count":2}
 event: citations  data: {"citations":[{n,kind,title,section,doi,url,year,score,text}]}
 event: usage      data: {"input","output","cacheRead","cacheWrite","total"}
+event: queue      data: {"position","limit","capacity"} 或 {"state":"running"}
 event: done       data: {"conversation_id","failed":false,"elapsed_ms","quota"}
 event: error      data: {"code","message"}
 ```
@@ -46,6 +49,19 @@ event: error      data: {"code","message"}
 | DELETE | `/api/chat/conversations/{id}` | 立即永久删除 |
 | DELETE | `/api/chat/conversations` | 删除全部 |
 | POST | `/api/media` | multipart `file`，返回 `{image_id, mime, size, expires_at}` |
+
+## 管理后台（role=admin）
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| GET | `/api/admin/overview` | 账号、邀请码、队列汇总 |
+| GET | `/api/admin/users?q=&limit=&offset=` | 账号列表 |
+| POST | `/api/admin/users/{id}/status` | `{status:"active"|"disabled", reason}`，停用即踢出（令牌立即失效） |
+| GET/POST | `/api/admin/invites` | 列表 / 生成（`{note, max_uses=100}`） |
+| POST | `/api/admin/invites/{id}/revoke` | 撤销邀请码 |
+| GET | `/api/admin/queue` | 实时并发与排队 |
+
+问答并发由 `CITRUSWEB_CONCURRENCY`（默认 3）与 `CITRUSWEB_QUEUE_SIZE`（默认 20）控制；排队超时或容量已满返回 503「系统繁忙，请稍后再试」。
 
 ## 站点
 

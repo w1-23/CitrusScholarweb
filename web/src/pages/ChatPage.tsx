@@ -19,6 +19,7 @@ export function ChatPage() {
   const [running, setRunning] = useState(false);
   const [drawer, setDrawer] = useState<Citation | null>(null);
   const [error, setError] = useState("");
+  const [queueNote, setQueueNote] = useState("");
   const pendingRef = useRef(false);
   const abortRef = useRef<AbortController | null>(null);
 
@@ -93,6 +94,11 @@ export function ChatPage() {
           onMeta: (payload) => setActiveId(payload.conversation_id),
           onDelta: (chunk) => patch((message) => ({ ...message, text: message.text + chunk })),
           onReset: () => patch((message) => ({ ...message, text: "" })),
+          onQueue: (payload) => {
+            if (payload.state === "running") setQueueNote("");
+            else if (payload.position && payload.position > 1) setQueueNote(`排队中，前面还有 ${payload.position - 1} 人`);
+            else setQueueNote("正在排队…");
+          },
           onTool: (payload) =>
             patch((message) => {
               const tools = [...message.tools];
@@ -161,6 +167,7 @@ export function ChatPage() {
       ) : (
         <MessageList messages={messages} streaming={running} onCite={setDrawer} />
       )}
+      {queueNote && <div className="queue-note">{queueNote}</div>}
       {error && <div className="error center">{error}</div>}
       <Composer
         onSend={(text, imageId, preview) => void send(text, imageId, preview)}

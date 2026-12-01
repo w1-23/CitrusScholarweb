@@ -25,11 +25,17 @@ class RegisterBody(BaseModel):
     code: str = ""
     invite: str = ""
     display_name: str = ""
+    username: str = Field(default="", max_length=32)
 
 
 class LoginBody(BaseModel):
-    email: str
+    email: str = ""
+    identifier: str = ""
     password: str
+
+    @property
+    def account(self) -> str:
+        return (self.identifier or self.email or "").strip()
 
 
 class CodeBody(BaseModel):
@@ -46,11 +52,14 @@ class PasswordBody(BaseModel):
 def register(body: RegisterBody, request: Request) -> dict:
     state = state_of(request)
     settings = state.settings
-    if settings.registration_mode == "invite" and not settings.invite_code:
-        raise ApiError("registration_closed", "当前仅限邀请注册", 403)
     state.limiter.register_from(_client_ip(request))
     user = state.users.register(
-        body.email, body.password, invite=body.invite, code=body.code, display_name=body.display_name
+        body.email,
+        body.password,
+        invite=body.invite,
+        code=body.code,
+        display_name=body.display_name,
+        username=body.username,
     )
     state.audit.record("account.register", user_id=user.id, target=user.email)
     token, expires = issue_token(
@@ -62,11 +71,13 @@ def register(body: RegisterBody, request: Request) -> dict:
 @router.post("/login")
 def login(body: LoginBody, request: Request) -> dict:
     state = state_of(request)
-    address = body.email.strip().lower()
+    address = body.account.lower()
+    if not address:
+        raise ApiError("missing_account", "请输入邮箱或用户名", 400)
     state.limiter.login_from(_client_ip(request))
     state.limiter.ensure_not_locked(address)
     try:
-        user = state.users.authenticate(body.email, body.password)
+        user = state.users.authenticate(body.account, body.password)
     except ApiError as exc:
         if exc.code == "bad_credentials":
             state.limiter.record_failure(address)

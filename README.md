@@ -26,7 +26,10 @@ OpenCode Go（模型，经 api 代理）
 | `/about` | 产品、知识库、引用机制、数据边界 |
 | `/privacy` | 隐私政策 |
 
-规则：**纯问答**；图片随会话保留 7 天；每人每天 10 次对话；会话 7 天后自动永久删除；不建立任何文件库。
+规则：**邀请制纯问答**；一个邀请码默认允许 100 人注册；每人每天 10 次对话；图片与会话保留 7 天后自动删除；不建立任何文件库。
+
+管理员在 `/admin` 后台：生成/撤销邀请码、搜索与停用（踢出）账号、查看实时并发与排队。问答并发默认 3、队列 20，
+超出容量直接返回「系统繁忙，请稍后再试」。
 
 ## 目录
 
@@ -79,8 +82,11 @@ systemctl --user status citrusweb-api citrusweb-runtime
 | `CITRUSWEB_RAGFLOW_BASE` / `_KEY` / `_DATASETS` | 只读知识库；数据集白名单，逗号分隔 |
 | `CITRUSWEB_INTERNAL_TOKEN` | api ↔ runtime 内部令牌（两个 env 文件必须一致） |
 | `CITRUSWEB_DAILY_QUESTION_LIMIT` | 每人每天对话次数，默认 10 |
+| `CITRUSWEB_INVITE_MAX_USES` | 一个邀请码可注册人数，默认 100 |
+| `CITRUSWEB_CONCURRENCY` / `_QUEUE_SIZE` / `_QUEUE_TIMEOUT` | 并发、排队上限、排队超时 |
+| `CITRUSWEB_BOOTSTRAP_ADMIN` / `_PASSWORD` | 首次启动创建管理员（已有管理员则跳过） |
 | `CITRUSWEB_RETENTION_DAYS` | 会话保留天数，默认 7 |
-| `CITRUSWEB_REGISTRATION_MODE` | `open` / `email`（需 SMTP）/ `invite` |
+| `CITRUSWEB_REGISTRATION_MODE` | `invite`（默认）/ `open` / `email`（需 SMTP） |
 | `CITRUSWEB_DESKTOP_RELEASE_DIR` | Desktop 安装包清单目录（只读） |
 
 完整列表见 `deploy/env.example`。

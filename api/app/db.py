@@ -81,6 +81,19 @@ CREATE TABLE IF NOT EXISTS uploads (
 );
 CREATE INDEX IF NOT EXISTS idx_uploads_expiry ON uploads(expires_at);
 
+CREATE TABLE IF NOT EXISTS invite_codes (
+    id            TEXT PRIMARY KEY,
+    code          TEXT NOT NULL UNIQUE,
+    note          TEXT NOT NULL DEFAULT '',
+    max_uses      INTEGER NOT NULL DEFAULT 100,
+    used_count    INTEGER NOT NULL DEFAULT 0,
+    active        INTEGER NOT NULL DEFAULT 1,
+    created_by    TEXT NOT NULL DEFAULT '',
+    created_at    INTEGER NOT NULL,
+    last_used_at  INTEGER
+);
+CREATE INDEX IF NOT EXISTS idx_invites_active ON invite_codes(active, created_at);
+
 CREATE TABLE IF NOT EXISTS email_codes (
     id          TEXT PRIMARY KEY,
     email       TEXT NOT NULL,
@@ -132,9 +145,28 @@ class Database:
             connection.execute("PRAGMA journal_mode = WAL")
             connection.execute("PRAGMA synchronous = NORMAL")
             connection.executescript(SCHEMA)
+            self._migrate(connection)
             current = connection.execute("PRAGMA user_version").fetchone()[0]
             if current < SCHEMA_VERSION:
                 connection.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
+
+    @staticmethod
+    def _migrate(connection: sqlite3.Connection) -> None:
+        columns = {row[1] for row in connection.execute("PRAGMA table_info(users)")}
+        additions = {
+            "username": "TEXT",
+            "invite_code": "TEXT NOT NULL DEFAULT ''",
+            "disabled_reason": "TEXT NOT NULL DEFAULT ''",
+            "disabled_at": "INTEGER",
+            "disabled_by": "TEXT NOT NULL DEFAULT ''",
+        }
+        for name, definition in additions.items():
+            if name not in columns:
+                connection.execute(f"ALTER TABLE users ADD COLUMN {name} {definition}")
+        connection.execute(
+            "CREATE UNIQUE INDEX IF NOT EXISTS idx_users_username ON users(username)"
+            " WHERE username IS NOT NULL AND username != ''"
+        )
 
     # ---------------------------------------------------------------- helpers
     def fetch_one(self, sql: str, params: tuple = ()) -> sqlite3.Row | None:

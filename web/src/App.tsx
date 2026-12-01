@@ -9,13 +9,15 @@ import { LoginPage } from "./pages/LoginPage";
 import { DesktopPage } from "./pages/DesktopPage";
 import { AboutPage } from "./pages/AboutPage";
 import { PrivacyPage } from "./pages/PrivacyPage";
-import { IconChat, IconDownload, IconInfo, IconShield, IconTrash } from "./components/Icons";
+import { AdminPage } from "./pages/AdminPage";
+import { IconAdmin, IconChat, IconDownload, IconInfo, IconShield, IconTrash } from "./components/Icons";
 
 const NAV = [
   { to: "/", label: "在线问答", title: "在线问答", icon: IconChat },
   { to: "/desktop", label: "Desktop 下载", title: "Desktop 下载", icon: IconDownload },
   { to: "/about", label: "产品介绍", title: "产品介绍", icon: IconInfo },
   { to: "/privacy", label: "隐私政策", title: "隐私政策", icon: IconShield },
+  { to: "/admin", label: "管理后台", title: "管理后台", icon: IconAdmin, adminOnly: true },
 ];
 
 function Sidebar({ className = "", onNavigate }: { className?: string; onNavigate?: () => void }) {
@@ -51,7 +53,7 @@ function Sidebar({ className = "", onNavigate }: { className?: string; onNavigat
       </button>
 
       <div className="side-nav">
-        {NAV.map((item) => (
+        {NAV.filter((item) => !item.adminOnly || user?.role === "admin").map((item) => (
           <Link key={item.to} to={item.to} className={`nav-item${path === item.to ? " active" : ""}`} onClick={onNavigate}>
             <item.icon /> {item.label}
           </Link>
@@ -176,6 +178,8 @@ export default function App() {
         return <AboutPage />;
       case "/privacy":
         return <PrivacyPage />;
+      case "/admin":
+        return <AdminPage />;
       default:
         return (
           <div className="main-scroll">

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import hmac
 
-from fastapi import Header, Request
+from fastapi import Depends, Header, Request
 
 from .errors import forbidden, unauthorized
 from .services.users import User, user_from_token
@@ -55,3 +55,9 @@ def admin_guard(request: Request, x_admin_token: str = Header(default="")) -> No
     settings = state_of(request).settings
     if not settings.admin_token or not hmac.compare_digest(x_admin_token, settings.admin_token):
         raise unauthorized("管理员令牌无效")
+
+
+def admin_user(user: User = Depends(current_user)) -> User:
+    if user.role != "admin":
+        raise forbidden("需要管理员权限")
+    return user

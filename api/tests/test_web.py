@@ -47,8 +47,16 @@ def client(settings: Settings) -> TestClient:
         yield test_client
 
 
-def register(client: TestClient, email: str, password: str = "Passw0rd!test") -> dict:
-    response = client.post("/api/auth/register", json={"email": email, "password": password})
+def make_invite(client: TestClient, *, max_uses: int = 100, note: str = "test") -> str:
+    state = client.app.state.services
+    return state.invites.create("test", note=note, max_uses=max_uses).code
+
+
+def register(client: TestClient, email: str, password: str = "Passw0rd!test", *, max_uses: int = 100) -> dict:
+    code = make_invite(client, max_uses=max_uses)
+    response = client.post(
+        "/api/auth/register", json={"email": email, "password": password, "invite": code}
+    )
     assert response.status_code == 200, response.text
     return response.json()
 
@@ -77,7 +85,10 @@ def test_register_login_and_profile(client: TestClient) -> None:
 
 def test_duplicate_email_rejected(client: TestClient) -> None:
     register(client, "dup@example.com")
-    second = client.post("/api/auth/register", json={"email": "dup@example.com", "password": "Passw0rd!test"})
+    second = client.post(
+        "/api/auth/register",
+        json={"email": "dup@example.com", "password": "Passw0rd!test", "invite": make_invite(client)},
+    )
     assert second.status_code == 409
 
 

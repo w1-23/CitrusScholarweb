@@ -41,6 +41,7 @@ export interface Conversation {
 export interface User {
   id: string;
   email: string;
+  username?: string;
   display_name: string;
   role: string;
 }
@@ -56,6 +57,9 @@ export interface SiteConfig {
   product: string;
   tagline: string;
   registration_mode: "open" | "email" | "invite";
+  invite_required?: boolean;
+  invite_max_uses?: number;
+  concurrency?: { limit: number; queue: number };
   email_verification: boolean;
   retention_days: number;
   context_idle_minutes: number;
@@ -79,4 +83,40 @@ export interface DownloadRow {
   published_at: number;
   notes: string;
   url: string;
+}
+
+
+export interface AdminUserRow {
+  id: string;
+  email: string;
+  username: string;
+  display_name: string;
+  role: string;
+  status: string;
+  created_at: number;
+  last_login_at: number | null;
+  invite_code: string;
+  disabled_reason: string;
+}
+
+export interface InviteRow {
+  id: string;
+  code: string;
+  note: string;
+  max_uses: number;
+  used_count: number;
+  remaining: number;
+  active: boolean;
+  created_by: string;
+  created_at: number;
+  last_used_at: number | null;
+}
+
+export interface AdminOverview {
+  users: { total: number; active: number; disabled: number; admins: number; registered_today: number };
+  invites: { total: number; active: number; used: number; max_uses: number };
+  queue: { limit: number; queue_size: number; capacity: number; active: number; waiting: number; served: number; rejected: number };
+  retention_days: number;
+  daily_question_limit: number;
+  registration_mode: string;
 }

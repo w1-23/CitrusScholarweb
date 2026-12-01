@@ -1,4 +1,4 @@
-import type { Citation, Conversation, DownloadRow, Quota, SiteConfig, User } from "./types";
+import type { AdminOverview, AdminUserRow, Citation, Conversation, DownloadRow, InviteRow, Quota, SiteConfig, User } from "./types";
 
 const TOKEN_KEY = "citrusweb.token";
 
@@ -51,15 +51,15 @@ export const api = {
   siteConfig: () => request<SiteConfig>("/api/site/config"),
   downloads: () => request<{ downloads: DownloadRow[]; desktop_version: string }>("/api/site/downloads"),
 
-  register: (email: string, password: string, code = "", invite = "") =>
+  register: (email: string, password: string, invite = "", username = "") =>
     request<{ token: string; user: User; quota: Quota }>("/api/auth/register", {
       method: "POST",
-      body: JSON.stringify({ email, password, code, invite }),
+      body: JSON.stringify({ email, password, invite, username }),
     }),
-  login: (email: string, password: string) =>
+  login: (identifier: string, password: string) =>
     request<{ token: string; user: User; quota: Quota }>("/api/auth/login", {
       method: "POST",
-      body: JSON.stringify({ email, password }),
+      body: JSON.stringify({ identifier, password }),
     }),
   me: () => request<{ user: User; quota: Quota }>("/api/auth/me"),
   sendCode: (email: string) => request<{ ok: boolean }>("/api/auth/verification/send", { method: "POST", body: JSON.stringify({ email }) }),
@@ -73,6 +73,22 @@ export const api = {
   deleteAll: () => request<{ ok: boolean; deleted: number }>("/api/chat/conversations", { method: "DELETE" }),
   stop: (conversationId: string) =>
     request<{ ok: boolean }>("/api/chat/stop", { method: "POST", body: JSON.stringify({ conversation_id: conversationId }) }),
+
+  adminOverview: () => request<AdminOverview>("/api/admin/overview"),
+  adminUsers: (q = "") => request<{ users: AdminUserRow[]; total: number }>(`/api/admin/users?q=${encodeURIComponent(q)}`),
+  adminSetStatus: (id: string, status: "active" | "disabled", reason = "") =>
+    request<{ ok: boolean }>(`/api/admin/users/${id}/status`, {
+      method: "POST",
+      body: JSON.stringify({ status, reason }),
+    }),
+  adminInvites: () => request<{ invites: InviteRow[]; max_uses: number }>("/api/admin/invites"),
+  adminCreateInvite: (note: string, maxUses: number) =>
+    request<{ invite: InviteRow }>("/api/admin/invites", {
+      method: "POST",
+      body: JSON.stringify({ note, max_uses: maxUses }),
+    }),
+  adminRevokeInvite: (id: string) =>
+    request<{ ok: boolean }>(`/api/admin/invites/${id}/revoke`, { method: "POST" }),
 
   upload: async (file: File) => {
     const form = new FormData();
@@ -88,6 +104,7 @@ export interface AskHandlers {
   onMeta?: (payload: { conversation_id: string; title: string }) => void;
   onDelta?: (text: string) => void;
   onReset?: () => void;
+  onQueue?: (payload: { position?: number; state?: string; limit?: number }) => void;
   onThinking?: (text: string) => void;
   onTool?: (payload: { phase: "start" | "end"; name: string; ok?: boolean; count?: number }) => void;
   onCitations?: (citations: Citation[]) => void;
@@ -163,6 +180,9 @@ function dispatch(frame: string, handlers: AskHandlers): void {
       break;
     case "reset":
       handlers.onReset?.();
+      break;
+    case "queue":
+      handlers.onQueue?.(payload);
       break;
     case "thinking":
       handlers.onThinking?.(payload.text || "");
