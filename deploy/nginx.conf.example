@@ -1,0 +1,31 @@
+# 学校/机房反向代理示例：一个域名同时承载站点与 API
+server {
+    listen 443 ssl http2;
+    server_name citrusqa.example.edu.cn;
+
+    ssl_certificate     /etc/ssl/certs/citrusqa.pem;
+    ssl_certificate_key /etc/ssl/private/citrusqa.key;
+
+    client_max_body_size 12m;
+
+    # 问答是 SSE，必须关闭缓冲
+    location = /api/chat/ask {
+        proxy_pass http://127.0.0.1:8100;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_buffering off;
+        proxy_cache off;
+        proxy_read_timeout 300s;
+    }
+
+    location / {
+        proxy_pass http://127.0.0.1:8100;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_read_timeout 120s;
+    }
+}

@@ -1,0 +1,19 @@
+[Unit]
+Description=PiScholar Web question-answering runtime (Pi SDK, :8200 loopback)
+After=network-online.target citrusweb-api.service
+Wants=network-online.target
+Requires=citrusweb-api.service
+
+[Service]
+Type=simple
+WorkingDirectory=%h/CitrusScholarweb/qa-runtime
+EnvironmentFile=%h/CitrusScholarweb/.runtime/runtime.env
+Environment=PATH=/home/WZQ/piScholar/.toolchain/node/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=/home/WZQ/piScholar/.toolchain/node/bin/node src/server.mjs
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=default.target

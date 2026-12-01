@@ -1,0 +1,249 @@
+"""Process configuration for the standalone PiScholar Web product.
+
+The web product owns its own env file, database and secrets. It shares exactly
+two read-only resources with the Desktop product: the RAGFlow corpus (through a
+read-only key and a dataset allowlist) and the Desktop installer manifests.
+
+Nothing in this module reads the Desktop gateway database or its JWT secret.
+"""
+
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass, field
+from pathlib import Path
+
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
+DEFAULT_ENV_FILE = PROJECT_ROOT / ".runtime" / "api.env"
+
+
+def _read_env_file(path: Path) -> dict[str, str]:
+    values: dict[str, str] = {}
+    if not path.is_file():
+        return values
+    try:
+        text = path.read_text(encoding="utf-8")
+    except OSError:
+        return values
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, _, value = line.partition("=")
+        value = value.strip()
+        if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
+            value = value[1:-1]
+        values[key.strip()] = value
+    return values
+
+
+def _env(name: str, values: dict[str, str], default: str = "") -> str:
+    value = os.environ.get(name)
+    if value is None:
+        value = values.get(name, default)
+    return str(value).strip()
+
+
+def _int(name: str, values: dict[str, str], default: int) -> int:
+    raw = _env(name, values)
+    try:
+        return int(raw) if raw else default
+    except ValueError:
+        return default
+
+
+def _float(name: str, values: dict[str, str], default: float) -> float:
+    raw = _env(name, values)
+    try:
+        return float(raw) if raw else default
+    except ValueError:
+        return default
+
+
+def _bool(name: str, values: dict[str, str], default: bool = False) -> bool:
+    raw = _env(name, values).lower()
+    return raw in {"1", "true", "yes", "on"} if raw else default
+
+
+def _list(name: str, values: dict[str, str], default: tuple[str, ...] = ()) -> tuple[str, ...]:
+    raw = _env(name, values)
+    return tuple(item.strip() for item in raw.split(",") if item.strip()) if raw else default
+
+
+@dataclass(frozen=True, slots=True)
+class SmtpSettings:
+    host: str = ""
+    port: int = 465
+    username: str = ""
+    password: str = field(default="", repr=False)
+    sender: str = ""
+    use_tls: bool = True
+
+    @property
+    def configured(self) -> bool:
+        return bool(self.host and self.sender)
+
+
+@dataclass(frozen=True, slots=True)
+class Settings:
+    app_name: str
+    environment: str
+    runtime_dir: Path
+    db_path: Path
+    frontend_dir: Path
+    public_base_url: str
+    # auth
+    jwt_secret: str
+    jwt_ttl_seconds: int
+    registration_mode: str          # open | email | invite
+    invite_code: str
+    admin_token: str
+    internal_token: str
+    password_min_length: int
+    # retention / privacy
+    conversation_retention_days: int
+    context_idle_minutes: int
+    upload_ttl_minutes: int
+    audit_retention_days: int
+    session_max_mb: int
+    # limits
+    daily_question_limit: int
+    max_question_chars: int
+    max_image_mb: int
+    rate_limit_per_minute: int
+    registration_per_hour: int
+    # model (OpenCode Go, proxied to the Pi runtime)
+    upstream_base: str
+    upstream_key: str
+    upstream_model: str
+    upstream_timeout: float
+    user_agent: str
+    model_tier: str
+    max_output_tokens: int
+    # retrieval (RAGFlow, read-only)
+    ragflow_base: str
+    ragflow_key: str
+    ragflow_datasets: tuple[str, ...]
+    ragflow_top_k: int
+    ragflow_similarity: float
+    ragflow_vector_weight: float
+    ragflow_timeout: float
+    # external scholarly databases (no DeepSeek search in this product)
+    academic_enabled: bool
+    academic_timeout: float
+    academic_cache_seconds: int
+    # Pi runtime
+    runtime_base: str
+    runtime_token: str
+    runtime_timeout: float
+    # desktop download channel (read-only manifest)
+    desktop_release_dir: Path
+    desktop_version: str
+    smtp: SmtpSettings = field(default_factory=SmtpSettings)
+
+    @classmethod
+    def load(cls, env_file: Path | None = None) -> "Settings":
+        path = Path(env_file) if env_file else DEFAULT_ENV_FILE
+        values = _read_env_file(path)
+        runtime = Path(_env("CITRUSWEB_RUNTIME", values) or (PROJECT_ROOT / ".runtime")).expanduser()
+        frontend = Path(_env("CITRUSWEB_FRONTEND", values) or (PROJECT_ROOT / "web" / "dist")).expanduser()
+        release = Path(_env("CITRUSWEB_DESKTOP_RELEASE_DIR", values) or "").expanduser()
+        registration = _env("CITRUSWEB_REGISTRATION_MODE", values, "open").lower()
+        if registration not in {"open", "email", "invite"}:
+            registration = "open"
+        return cls(
+            app_name=_env("CITRUSWEB_APP_NAME", values, "PiScholar Web"),
+            environment=_env("CITRUSWEB_ENV", values, "production"),
+            runtime_dir=runtime,
+            db_path=Path(_env("CITRUSWEB_DB", values) or (runtime / "web.sqlite3")).expanduser(),
+            frontend_dir=frontend,
+            public_base_url=_env("CITRUSWEB_PUBLIC_BASE_URL", values, ""),
+            jwt_secret=_env("CITRUSWEB_JWT_SECRET", values) or "dev-only-change-me",
+            jwt_ttl_seconds=_int("CITRUSWEB_JWT_TTL", values, 7 * 24 * 3600),
+            registration_mode=registration,
+            invite_code=_env("CITRUSWEB_INVITE_CODE", values),
+            admin_token=_env("CITRUSWEB_ADMIN_TOKEN", values),
+            internal_token=_env("CITRUSWEB_INTERNAL_TOKEN", values),
+            password_min_length=_int("CITRUSWEB_PASSWORD_MIN", values, 8),
+            conversation_retention_days=_int("CITRUSWEB_RETENTION_DAYS", values, 7),
+            context_idle_minutes=_int("CITRUSWEB_CONTEXT_IDLE_MINUTES", values, 120),
+            upload_ttl_minutes=_int("CITRUSWEB_UPLOAD_TTL_MINUTES", values, 30),
+            audit_retention_days=_int("CITRUSWEB_AUDIT_RETENTION_DAYS", values, 30),
+            session_max_mb=_int("CITRUSWEB_SESSION_MAX_MB", values, 64),
+            daily_question_limit=_int("CITRUSWEB_DAILY_QUESTION_LIMIT", values, 10),
+            max_question_chars=_int("CITRUSWEB_MAX_QUESTION_CHARS", values, 2000),
+            max_image_mb=_int("CITRUSWEB_MAX_IMAGE_MB", values, 8),
+            rate_limit_per_minute=_int("CITRUSWEB_RATE_LIMIT_PER_MINUTE", values, 20),
+            registration_per_hour=_int("CITRUSWEB_REGISTRATION_PER_HOUR", values, 20),
+            upstream_base=_env("CITRUSWEB_MODEL_BASE", values, "https://opencode.ai/inference/go/openai/v1").rstrip("/"),
+            upstream_key=_env("CITRUSWEB_MODEL_KEY", values),
+            upstream_model=_env("CITRUSWEB_MODEL", values, "deepseek-v4.1-flash"),
+            upstream_timeout=_float("CITRUSWEB_MODEL_TIMEOUT", values, 120.0),
+            user_agent=_env("CITRUSWEB_USER_AGENT", values, "PiScholarWeb/1.0"),
+            model_tier=_env("CITRUSWEB_MODEL_TIER", values, "fast"),
+            max_output_tokens=_int("CITRUSWEB_MAX_OUTPUT_TOKENS", values, 1600),
+            ragflow_base=_env("CITRUSWEB_RAGFLOW_BASE", values, "http://127.0.0.1:9380").rstrip("/"),
+            ragflow_key=_env("CITRUSWEB_RAGFLOW_KEY", values),
+            ragflow_datasets=_list("CITRUSWEB_RAGFLOW_DATASETS", values),
+            ragflow_top_k=_int("CITRUSWEB_RAGFLOW_TOP_K", values, 6),
+            ragflow_similarity=_float("CITRUSWEB_RAGFLOW_SIMILARITY", values, 0.2),
+            ragflow_vector_weight=_float("CITRUSWEB_RAGFLOW_VECTOR_WEIGHT", values, 0.3),
+            ragflow_timeout=_float("CITRUSWEB_RAGFLOW_TIMEOUT", values, 60.0),
+            academic_enabled=_bool("CITRUSWEB_ACADEMIC", values, True),
+            academic_timeout=_float("CITRUSWEB_ACADEMIC_TIMEOUT", values, 20.0),
+            academic_cache_seconds=_int("CITRUSWEB_ACADEMIC_CACHE_SECONDS", values, 3600),
+            runtime_base=_env("CITRUSWEB_RUNTIME_BASE", values, "http://127.0.0.1:8200").rstrip("/"),
+            runtime_token=_env("CITRUSWEB_INTERNAL_TOKEN", values),
+            runtime_timeout=_float("CITRUSWEB_RUNTIME_TIMEOUT", values, 300.0),
+            desktop_release_dir=release,
+            desktop_version=_env("CITRUSWEB_DESKTOP_VERSION", values, ""),
+            smtp=SmtpSettings(
+                host=_env("CITRUSWEB_SMTP_HOST", values),
+                port=_int("CITRUSWEB_SMTP_PORT", values, 465),
+                username=_env("CITRUSWEB_SMTP_USER", values),
+                password=_env("CITRUSWEB_SMTP_PASSWORD", values),
+                sender=_env("CITRUSWEB_SMTP_FROM", values),
+                use_tls=_bool("CITRUSWEB_SMTP_TLS", values, True),
+            ),
+        )
+
+    def ensure_runtime(self) -> None:
+        self.runtime_dir.mkdir(parents=True, exist_ok=True)
+        for sub in ("uploads", "tmp", "logs", "pi", "sessions"):
+            (self.runtime_dir / sub).mkdir(parents=True, exist_ok=True)
+        try:
+            os.chmod(self.runtime_dir, 0o700)
+        except OSError:
+            pass
+
+    @property
+    def model_configured(self) -> bool:
+        return bool(self.upstream_base and self.upstream_key)
+
+    @property
+    def retrieval_configured(self) -> bool:
+        return bool(self.ragflow_base and self.ragflow_key and self.ragflow_datasets)
+
+    @property
+    def email_configured(self) -> bool:
+        return self.smtp.configured
+
+    def public_site_config(self) -> dict:
+        return {
+            "product": self.app_name,
+            "tagline": "独立科研知识问答服务",
+            "registration_mode": self.registration_mode,
+            "email_verification": self.registration_mode == "email" and self.smtp.configured,
+            "retention_days": self.conversation_retention_days,
+            "context_idle_minutes": self.context_idle_minutes,
+            "max_question_chars": self.max_question_chars,
+            "max_image_mb": self.max_image_mb,
+            "daily_question_limit": self.daily_question_limit,
+            "knowledge_enabled": self.retrieval_configured,
+            "academic_enabled": self.academic_enabled,
+            "desktop_version": self.desktop_version,
+        }
+
+
+def load_settings(env_file: Path | None = None) -> Settings:
+    return Settings.load(env_file)
