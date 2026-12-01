@@ -104,6 +104,7 @@ export class QaRuntime {
     entry.turn = turn;
     entry.lastUsed = Date.now();
     const usage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
+    let currentText = "";
     const citationsSent = new Set();
     let settled = false;
     let aborted = false;
@@ -118,7 +119,12 @@ export class QaRuntime {
           const stream = event.assistantMessageEvent;
           if (!stream) return;
           if (stream.type === "text_delta" && stream.delta) {
+            currentText += stream.delta;
             emit("delta", { text: stream.delta });
+          } else if (stream.type === "toolcall_start" && currentText.trim()) {
+            // The model narrates before a tool call; the final answer starts after it.
+            currentText = "";
+            emit("reset", { reason: "tool" });
           } else if (stream.type === "thinking_delta" && stream.delta) {
             emit("thinking", { text: stream.delta });
           }
@@ -146,6 +152,7 @@ export class QaRuntime {
           return;
         }
         if (event.type === "message_end" && event.message?.role === "assistant") {
+          currentText = "";
           if (event.message.stopReason === "error") {
             emit("error", {
               code: "model_error",

@@ -70,7 +70,7 @@ class RagflowRetrieval:
     def _headers(self) -> dict:
         return {
             "Authorization": f"Bearer {self.key}",
-            "User-Agent": "PiScholar-Web/1.0",
+            "User-Agent": "CitrusWeb/1.0",
             "Content-Type": "application/json",
         }
 

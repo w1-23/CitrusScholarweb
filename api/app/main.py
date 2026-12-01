@@ -1,4 +1,4 @@
-"""FastAPI application for PiScholar Web.
+"""FastAPI application for the standalone web product.
 
 One public process serves the SPA, the account API and the question-answering
 SSE stream. It owns accounts, conversations, retention and every credential.
@@ -48,7 +48,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 await task
 
     app = FastAPI(
-        title="PiScholar Web",
+        title="Citrus Web",
         version="1.0.0",
         docs_url=None,
         redoc_url=None,
@@ -116,7 +116,7 @@ def _mount_frontend(app: FastAPI, settings: Settings) -> None:
         def placeholder() -> JSONResponse:
             return JSONResponse(
                 {
-                    "service": "PiScholar Web",
+                    "service": "citrus-web",
                     "status": "frontend_not_built",
                     "hint": "运行 cd web && npm run build 生成静态站点",
                 }

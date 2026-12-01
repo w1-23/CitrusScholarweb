@@ -1,4 +1,4 @@
-"""Process configuration for the standalone PiScholar Web product.
+"""Process configuration for the standalone web product.
 
 The web product owns its own env file, database and secrets. It shares exactly
 two read-only resources with the Desktop product: the RAGFlow corpus (through a
@@ -152,7 +152,7 @@ class Settings:
         if registration not in {"open", "email", "invite"}:
             registration = "open"
         return cls(
-            app_name=_env("CITRUSWEB_APP_NAME", values, "PiScholar Web"),
+            app_name=_env("CITRUSWEB_APP_NAME", values, "科研知识问答"),
             environment=_env("CITRUSWEB_ENV", values, "production"),
             runtime_dir=runtime,
             db_path=Path(_env("CITRUSWEB_DB", values) or (runtime / "web.sqlite3")).expanduser(),
@@ -179,7 +179,7 @@ class Settings:
             upstream_key=_env("CITRUSWEB_MODEL_KEY", values),
             upstream_model=_env("CITRUSWEB_MODEL", values, "deepseek-v4.1-flash"),
             upstream_timeout=_float("CITRUSWEB_MODEL_TIMEOUT", values, 120.0),
-            user_agent=_env("CITRUSWEB_USER_AGENT", values, "PiScholarWeb/1.0"),
+            user_agent=_env("CITRUSWEB_USER_AGENT", values, "CitrusWeb/1.0"),
             model_tier=_env("CITRUSWEB_MODEL_TIER", values, "fast"),
             max_output_tokens=_int("CITRUSWEB_MAX_OUTPUT_TOKENS", values, 1600),
             ragflow_base=_env("CITRUSWEB_RAGFLOW_BASE", values, "http://127.0.0.1:9380").rstrip("/"),

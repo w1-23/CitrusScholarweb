@@ -92,6 +92,7 @@ export function ChatPage() {
         {
           onMeta: (payload) => setActiveId(payload.conversation_id),
           onDelta: (chunk) => patch((message) => ({ ...message, text: message.text + chunk })),
+          onReset: () => patch((message) => ({ ...message, text: "" })),
           onTool: (payload) =>
             patch((message) => {
               const tools = [...message.tools];

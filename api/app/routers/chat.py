@@ -104,6 +104,9 @@ async def ask(body: AskBody, request: Request, user: User = Depends(current_user
                     if chunk:
                         answer_parts.append(chunk)
                         yield _sse("delta", {"text": chunk})
+                elif event == "reset":
+                    answer_parts.clear()
+                    yield _sse("reset", payload)
                 elif event in {"thinking", "tool", "usage", "done", "error", "meta"}:
                     if event == "usage":
                         usage = payload

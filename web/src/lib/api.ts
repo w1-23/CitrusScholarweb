@@ -87,6 +87,7 @@ export const api = {
 export interface AskHandlers {
   onMeta?: (payload: { conversation_id: string; title: string }) => void;
   onDelta?: (text: string) => void;
+  onReset?: () => void;
   onThinking?: (text: string) => void;
   onTool?: (payload: { phase: "start" | "end"; name: string; ok?: boolean; count?: number }) => void;
   onCitations?: (citations: Citation[]) => void;
@@ -159,6 +160,9 @@ function dispatch(frame: string, handlers: AskHandlers): void {
       break;
     case "delta":
       handlers.onDelta?.(payload.text || "");
+      break;
+    case "reset":
+      handlers.onReset?.();
       break;
     case "thinking":
       handlers.onThinking?.(payload.text || "");
